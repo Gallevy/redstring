@@ -71,6 +71,22 @@ describe('createPicker', () => {
     expect(picker.pick({ x: -500, y: 310 }, 4)).toBe(2);
   });
 
+  it('picks a card by its paper, but prefers a pin', () => {
+    const cards = {
+      sizes: Float32Array.of(100, 50, 100, 50),
+      angles: new Float32Array(2),
+    };
+    const withCards = createPicker(
+      Float32Array.of(0, 0, 60, 0),
+      Float32Array.of(7, 7),
+      cards,
+    );
+    expect(withCards.pick({ x: -40, y: 30 }, 0)).toBe(0);
+    expect(withCards.pick({ x: 30, y: 30 }, 0)).toBe(1); // On both: the top one.
+    expect(withCards.pick({ x: 2, y: 2 }, 0)).toBe(0);
+    expect(withCards.pick({ x: -40, y: 45 }, 0)).toBeUndefined();
+  });
+
   it('still finds nodes when the search area is huge', () => {
     expect(picker.pick({ x: -400, y: 300 }, 5000)).toBe(2);
   });

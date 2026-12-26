@@ -1,7 +1,11 @@
 import type { Point } from './camera.ts';
+import { isOnCard, type Cards } from './cards.ts';
 
 export type NodePicker = {
-  /** The nearest node whose edge is within `slack` world units of `point`. */
+  /**
+   * The nearest node whose edge is within `slack` world units of `point`, or
+   * else the topmost one whose card is under it.
+   */
   readonly pick: (point: Point, slack: number) => number | undefined;
 };
 
@@ -9,9 +13,11 @@ export type NodePicker = {
 export const createPicker = (
   positions: Float32Array,
   radii: Float32Array,
+  cards?: Cards,
 ): NodePicker => {
   const maxRadius = radii.reduce((max, radius) => Math.max(max, radius), 0);
-  const cellSize = Math.max(1, maxRadius * 4);
+  const cardReach = cards?.sizes.reduce((max, side) => Math.max(max, side), 0);
+  const cellSize = Math.max(1, maxRadius * 4, cardReach ?? 0);
   const cells = new Map<string, number[]>();
   const cellOf = (value: number) => Math.floor(value / cellSize);
 
@@ -35,19 +41,25 @@ export const createPicker = (
   ) => {
     let best: number | undefined;
     let bestDistance = Infinity;
+    let card: number | undefined;
     for (const node of candidates) {
       const distance = distanceTo(node, point);
       if (distance <= radii[node]! + slack && distance < bestDistance) {
         best = node;
         bestDistance = distance;
       }
+      if (cards && node >= (card ?? 0)) {
+        const dx = point.x - positions[node * 2]!;
+        const dy = point.y - positions[node * 2 + 1]!;
+        if (isOnCard(cards, node, dx, dy)) card = node;
+      }
     }
-    return best;
+    return best ?? card;
   };
 
   return {
     pick: (point, slack) => {
-      const reach = maxRadius + slack;
+      const reach = Math.max(maxRadius + slack, cardReach ?? 0);
       const [left, right] = [cellOf(point.x - reach), cellOf(point.x + reach)];
       const [top, bottom] = [cellOf(point.y - reach), cellOf(point.y + reach)];
       // Zoomed far out, the search area can span more cells than there are

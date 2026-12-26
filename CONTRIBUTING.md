@@ -39,6 +39,7 @@ Use invented data in examples, tests and issues, never a graph of a private code
 | `src/renderer.ts`, `src/shaders.ts` | WebGL2. The only files that know about the GPU |
 | `src/labels.ts` | Text, on a 2D canvas over the graph |
 | `src/graph.ts`, `src/trace.ts`, `src/layout.ts`, `src/style.ts`, `src/camera.ts`, `src/picking.ts` | Pure logic, tested without a browser |
+| `src/cards.ts`, `src/looks.ts` | Paper cards, and ready-made combinations of theme and layout |
 | `demo/` | The page behind `pnpm dev`, with sample graphs |
 | `tests/unit`, `tests/browser` | Tests |
 

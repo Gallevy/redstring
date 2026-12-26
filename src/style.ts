@@ -13,9 +13,13 @@ export type Rgba = readonly [number, number, number, number];
 
 export const defaultTheme: Theme = {
   background: '#0d1117',
+  surface: 'plain',
   labelColor: '#e6edf3',
   labelHalo: '#0d1117',
   labelFont: '12px system-ui, sans-serif',
+  labelStyle: 'text',
+  cardColor: '#fbf6e9',
+  nodeShape: 'circle',
   palette: [
     '#2dd4a7',
     '#8b7cf6',
@@ -29,6 +33,9 @@ export const defaultTheme: Theme = {
   pulseColor: '#ff4d4f',
   pulseRadius: 3,
   linkCurvature: 0.16,
+  linkSag: 0,
+  linkTexture: 'line',
+  linkColor: undefined,
   linkOpacity: 0.35,
   dimmedOpacity: 0.08,
   glow: 0.5,
@@ -56,6 +63,7 @@ export const shapeCodes: Readonly<Record<NodeShape, number>> = {
   circle: 0,
   square: 1,
   diamond: 2,
+  pin: 3,
 };
 
 /** Styles flattened into the arrays the GPU reads. */
@@ -97,7 +105,7 @@ export const resolveStyles = <NodeData, LinkData>(
     const style = {
       color: colorOfKind(node.kind),
       radius: 7,
-      shape: 'circle' as const,
+      shape: theme.nodeShape,
       ...nodeStyle?.(node),
     };
     nodeColors.set(parseColor(style.color), index * 4);
@@ -111,8 +119,8 @@ export const resolveStyles = <NodeData, LinkData>(
     const style = linkStyle?.(link);
     const nodeColor = (node: number) =>
       nodeColors.subarray(node * 4, node * 4 + 4);
-    const own =
-      style?.color === undefined ? undefined : parseColor(style.color);
+    const color = style?.color ?? theme.linkColor;
+    const own = color === undefined ? undefined : parseColor(color);
     linkColors.set(own ?? nodeColor(graph.sources[index]!), index * 8);
     linkColors.set(own ?? nodeColor(graph.targets[index]!), index * 8 + 4);
     linkWidths[index] = style?.width ?? 1.5;

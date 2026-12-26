@@ -26,7 +26,7 @@ export type Graph<NodeData = unknown, LinkData = unknown> = {
   readonly links: readonly GraphLink<LinkData>[];
 };
 
-export type NodeShape = 'circle' | 'square' | 'diamond';
+export type NodeShape = 'circle' | 'square' | 'diamond' | 'pin';
 
 export type NodeStyle = {
   /** `#rgb`, `#rrggbb` or `#rrggbbaa`. */
@@ -46,10 +46,20 @@ export type LinkStyle = {
 export type Theme = {
   /** Canvas color, or `transparent` to show the page behind it. */
   readonly background: string;
+  /** `cork` grains the background color like a pinboard. */
+  readonly surface: 'plain' | 'cork';
   readonly labelColor: string;
   /** Drawn behind label text so it stays readable over links. */
   readonly labelHalo: string;
   readonly labelFont: string;
+  /**
+   * `text` puts labels next to nodes where they fit. `card` hangs a paper card
+   * with the kind and the label from every node.
+   */
+  readonly labelStyle: 'text' | 'card';
+  readonly cardColor: string;
+  /** Shape of nodes that `nodeStyle` gives none. */
+  readonly nodeShape: NodeShape;
   /** Colors handed out to node kinds, in order of first appearance. */
   readonly palette: readonly string[];
   readonly pulseColor: string;
@@ -57,6 +67,12 @@ export type Theme = {
   readonly pulseRadius: number;
   /** Bend of a link as a fraction of its length. `0` draws straight links. */
   readonly linkCurvature: number;
+  /** How far links hang down, as a fraction of their length. */
+  readonly linkSag: number;
+  /** `string` draws links as twisted thread that casts a shadow. */
+  readonly linkTexture: 'line' | 'string';
+  /** Color of links that `linkStyle` gives none. By default they blend. */
+  readonly linkColor: string | undefined;
   /**
    * Link opacity, from 0 to 1, when nothing is traced. Graphs with thousands
    * of links are drawn fainter than this, so that they don't fill in solid.

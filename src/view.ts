@@ -8,6 +8,7 @@ import {
   type Point,
   type Size,
 } from './camera.ts';
+import { createCards, drawCardText, withCards } from './cards.ts';
 import { indexGraph, type IndexedGraph } from './graph.ts';
 import { drawLabels, labelOrder } from './labels.ts';
 import { layeredLayout, suppliedPositions, type Layout } from './layout.ts';
@@ -88,8 +89,10 @@ export const samplePulses = (
   );
 };
 
-const createCanvas = (parent: HTMLElement): HTMLCanvasElement => {
-  const canvas = document.createElement('canvas');
+const fill = (
+  parent: HTMLElement,
+  canvas: HTMLCanvasElement,
+): HTMLCanvasElement => {
   canvas.style.cssText =
     'position:absolute;inset:0;width:100%;height:100%;display:block';
   parent.append(canvas);
@@ -113,6 +116,27 @@ export const createGraphView = <NodeData = unknown, LinkData = unknown>(
   } = options;
   let theme: Theme = { ...defaultTheme, ...options.theme };
 
+  const labelCanvas = document.createElement('canvas');
+  const labelContext = labelCanvas.getContext('2d')!;
+
+  const dress = (
+    graph: IndexedGraph<NodeData, LinkData>,
+    positions: Float32Array,
+    withTheme: Theme,
+  ) => {
+    const scene = {
+      graph,
+      positions,
+      styles: resolveStyles(graph, withTheme, options),
+      cards:
+        withTheme.labelStyle === 'card'
+          ? createCards(graph, withTheme, labelContext)
+          : undefined,
+    };
+    const picker = createPicker(positions, scene.styles.nodeRadii, scene.cards);
+    return { scene, picker, order: labelOrder(scene) };
+  };
+
   const buildScene = (graph: IndexedGraph<NodeData, LinkData>) => {
     const layout: Layout =
       options.layout ??
@@ -123,16 +147,7 @@ export const createGraphView = <NodeData = unknown, LinkData = unknown>(
         `redstring: layout returned ${positions.length} numbers for ${graph.nodes.length} nodes, expected two per node`,
       );
     }
-    const scene = {
-      graph,
-      positions,
-      styles: resolveStyles(graph, theme, options),
-    };
-    return {
-      scene,
-      order: labelOrder(scene),
-      picker: createPicker(positions, scene.styles.nodeRadii),
-    };
+    return dress(graph, positions, theme);
   };
 
   // Everything that can throw on bad input runs before the page is touched.
@@ -144,9 +159,8 @@ export const createGraphView = <NodeData = unknown, LinkData = unknown>(
   element.tabIndex = 0;
   element.setAttribute('role', 'application');
   element.setAttribute('aria-label', ariaLabel);
-  const canvas = createCanvas(element);
-  const labelCanvas = createCanvas(element);
-  const labelContext = labelCanvas.getContext('2d')!;
+  const canvas = fill(element, document.createElement('canvas'));
+  fill(element, labelCanvas);
   let renderer = createRenderer(canvas);
   container.append(element);
 
@@ -167,6 +181,35 @@ export const createGraphView = <NodeData = unknown, LinkData = unknown>(
 
   const isAnimating = () => options.animate ?? !reducedMotion.matches;
 
+  const writeLabels = () => {
+    const { scene, order } = built;
+    const only = traced?.result.nodes;
+    labelContext.clearRect(0, 0, size.width, size.height);
+    if (
+      scene.cards &&
+      drawCardText(labelContext, {
+        ...scene,
+        cards: scene.cards,
+        camera,
+        size,
+        theme,
+        only,
+      })
+    ) {
+      return;
+    }
+    drawLabels(labelContext, {
+      scene,
+      // Cards too small to read leave only the pinned nodes to be named.
+      order: scene.cards ? new Uint32Array() : order,
+      camera,
+      size,
+      theme,
+      only,
+      pinned: [hovered, traced?.node].filter((node) => node !== undefined),
+    });
+  };
+
   const drawFrame = (now: number) => {
     frameRequest = undefined;
     if (!onScreen || contextLost || size.width === 0 || size.height === 0) {
@@ -174,9 +217,12 @@ export const createGraphView = <NodeData = unknown, LinkData = unknown>(
     }
     if (fitWanted !== undefined) {
       camera = fitCamera(
-        boundsOf(
-          built.scene.positions,
-          fitWanted === 'all' ? undefined : fitWanted,
+        withCards(
+          boundsOf(
+            built.scene.positions,
+            fitWanted === 'all' ? undefined : fitWanted,
+          ),
+          built.scene.cards,
         ),
         size,
       );
@@ -189,16 +235,10 @@ export const createGraphView = <NodeData = unknown, LinkData = unknown>(
       size,
       theme,
       time: animating ? now / 1000 : undefined,
+      tracing: traced !== undefined,
     });
     if (labelsStale) {
-      drawLabels(labelContext, {
-        ...built,
-        camera,
-        size,
-        theme,
-        only: traced?.result.nodes,
-        pinned: [hovered, traced?.node].filter((node) => node !== undefined),
-      });
+      writeLabels();
       labelsStale = false;
     }
     if (animating && built.scene.graph.links.length > 0) requestDraw();
@@ -452,14 +492,9 @@ export const createGraphView = <NodeData = unknown, LinkData = unknown>(
     },
     setTheme: (changes) => {
       const next = { ...theme, ...changes };
-      const { scene } = built;
-      const styles = resolveStyles(
-        scene.graph as IndexedGraph<NodeData, LinkData>,
-        next,
-        options,
-      );
+      const { graph, positions } = built.scene;
+      built = dress(graph, positions, next);
       theme = next;
-      built = { ...built, scene: { ...scene, styles } };
       upload();
     },
     trace: (nodeId) =>

@@ -8,6 +8,8 @@ export type LayeredLayoutOptions = {
   readonly layerGap?: number;
   /** Vertical distance between the nodes of one layer. */
   readonly nodeGap?: number;
+  /** Distance between the columns of a wrapped layer. Defaults to `nodeGap`. */
+  readonly columnGap?: number;
   /**
    * A layer with more nodes than this wraps into several columns. By default
    * it grows with the graph, to keep the picture from getting very wide.
@@ -74,7 +76,12 @@ export const assignLayers = (graph: IndexedGraph): Uint32Array => {
  * on one side, whatever they end up depending on at the other.
  */
 export const layeredLayout = (options: LayeredLayoutOptions = {}): Layout => {
-  const { layerGap = 220, nodeGap = 46, orderingPasses = 6 } = options;
+  const {
+    layerGap = 220,
+    nodeGap = 46,
+    columnGap = nodeGap,
+    orderingPasses = 6,
+  } = options;
 
   return (graph) => {
     const maxPerColumn =
@@ -123,12 +130,12 @@ export const layeredLayout = (options: LayeredLayoutOptions = {}): Layout => {
       layer.forEach((node, index) => {
         const column = index % columns;
         const row = Math.floor(index / columns);
-        positions[node * 2] = x + column * nodeGap;
+        positions[node * 2] = x + column * columnGap;
         // Neighboring columns are offset so their links don't overlap.
         positions[node * 2 + 1] =
           (row - (rows - 1) / 2 + column / columns) * nodeGap;
       });
-      x += (columns - 1) * nodeGap + layerGap;
+      x += (columns - 1) * columnGap + layerGap;
     }
     return positions;
   };

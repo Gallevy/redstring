@@ -67,7 +67,7 @@ view.destroy();
 | `graph` | required | `{ nodes, links }` |
 | `layout` | see [Layout](#layout) | Places the nodes |
 | `theme` | `defaultTheme` | Any part of it: background, palette, curvature, opacity, glow, pulses, labels |
-| `nodeStyle` | by `kind` | `(node) => ({ color, radius, shape })`, any of them. Shapes are `circle`, `square` and `diamond` |
+| `nodeStyle` | by `kind` | `(node) => ({ color, radius, shape })`, any of them. Shapes are `circle`, `square`, `diamond` and `pin` |
 | `linkStyle` | blends its two nodes | `(link) => ({ color, width })`, any of them |
 | `traceDirection` | `'both'` | `'downstream'`, `'upstream'` or `'both'` |
 | `traceOnClick` | `true` | |
@@ -77,6 +77,20 @@ view.destroy();
 | `onNodeClick`, `onNodeHover`, `onTraceChange` | | Callbacks |
 
 Colors are `#rgb`, `#rrggbb` or `#rrggbbaa`. Put anything you want back in a callback on a node's or link's `data`.
+
+## Looks
+
+A look is a theme and a layout that belong together. `detectiveBoard` pins the graph to a corkboard, with a paper card per node and red string between them:
+
+![The same graph as paper cards pinned to a corkboard, joined by red string](docs/detective-board.jpg)
+
+```ts
+import { createGraphView, detectiveBoard } from 'redstring';
+
+createGraphView(container, { graph, ...detectiveBoard });
+```
+
+Each part of it is a theme setting of its own (`surface`, `labelStyle`, `nodeShape`, `linkTexture`, `linkSag`, `linkColor`), so you can take only the string, or only the cards. It costs more to draw: the 100,000-node graph below runs at about half the speed.
 
 ## Layout
 

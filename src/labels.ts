@@ -43,7 +43,7 @@ export type LabelFrame = {
   readonly pinned: readonly number[];
 };
 
-/** Draws the labels that fit and returns how many did. */
+/** Draws the labels that fit on a cleared canvas, and returns how many did. */
 export const drawLabels = (
   context: CanvasRenderingContext2D,
   frame: LabelFrame,
@@ -52,7 +52,6 @@ export const drawLabels = (
   const boxes: Box[] = [];
   let attempts = 0;
 
-  context.clearRect(0, 0, size.width, size.height);
   context.font = theme.labelFont;
   context.textBaseline = 'middle';
   context.lineJoin = 'round';

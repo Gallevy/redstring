@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createGraphView,
+  detectiveBoard,
   type GraphView,
   type GraphViewOptions,
 } from '../../src/index.ts';
@@ -170,6 +171,43 @@ describe('drawing', () => {
     extension.loseContext();
     await restored;
     expect(await pixelAt(LEFT)).toEqual([0, 255, 0]);
+  });
+});
+
+describe('cards', () => {
+  const cardTheme = {
+    ...plain,
+    labelStyle: 'card' as const,
+    cardColor: '#00f',
+  };
+  // The middle of the card that hangs from "left", below its pin.
+  const LEFT_CARD = { x: 97, y: 155 };
+
+  it('hangs one from each node, and takes them away with the theme', async () => {
+    show({ theme: cardTheme });
+    const [red, green, blue] = await pixelAt(LEFT_CARD);
+    expect(blue).toBeGreaterThan(200);
+    expect(red! + green!).toBeLessThan(40);
+
+    view!.setTheme({ labelStyle: 'text' });
+    expect(await pixelAt(LEFT_CARD)).toEqual([0, 0, 0]);
+  });
+
+  it('traces a node when its card is clicked', async () => {
+    const onTraceChange = vi.fn();
+    show({ theme: cardTheme, onTraceChange });
+    await nextFrames();
+    click(LEFT_CARD);
+    expect(onTraceChange.mock.lastCall?.[0].nodeId).toBe('left');
+  });
+
+  it('draws the whole detective board', async () => {
+    show({ ...detectiveBoard });
+    const [red, green, blue] = await pixelAt({ x: 5, y: 5 });
+    expect(red).toBeGreaterThan(green!);
+    expect(green).toBeGreaterThan(blue!);
+    view!.trace('left');
+    await nextFrames();
   });
 });
 

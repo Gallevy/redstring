@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { detectiveBoard } from '../../src/looks.ts';
 import { indexGraph } from '../../src/graph.ts';
 import {
   assignLayers,
@@ -79,6 +80,20 @@ describe('layeredLayout', () => {
     expect(layeredLayout()(indexGraph({ nodes: [], links: [] }))).toHaveLength(
       0,
     );
+  });
+});
+
+describe('detectiveBoard', () => {
+  it('scatters cards without letting them cover each other', () => {
+    const positions = detectiveBoard.layout(indexGraph(generateGraph(300)));
+    for (let a = 0; a < 300; a++) {
+      for (let b = a + 1; b < 300; b++) {
+        const dx = Math.abs(positions[a * 2]! - positions[b * 2]!);
+        const dy = Math.abs(positions[a * 2 + 1]! - positions[b * 2 + 1]!);
+        // A typical card is 130 wide and 50 high.
+        expect(dx > 130 || dy > 50).toBe(true);
+      }
+    }
   });
 });
 

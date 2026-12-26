@@ -1,12 +1,17 @@
 import type { Camera, Size } from './camera.ts';
+import type { Cards } from './cards.ts';
 import type { IndexedGraph } from './graph.ts';
 import {
+  cardFragment,
+  cardVertex,
   linkFragment,
   linkVertex,
   nodeFragment,
   nodeVertex,
   pulseFragment,
   pulseVertex,
+  surfaceFragment,
+  surfaceVertex,
 } from './shaders.ts';
 import { parseColor, type ResolvedStyles } from './style.ts';
 import type { Theme } from './types.ts';
@@ -15,6 +20,8 @@ export type Scene = {
   readonly graph: IndexedGraph;
   readonly positions: Float32Array;
   readonly styles: ResolvedStyles;
+  /** Only when the theme's labels are cards. */
+  readonly cards: Cards | undefined;
 };
 
 /** Per item: 0 is dimmed, 1 is normal, 2 is traced. */
@@ -29,6 +36,8 @@ export type Frame = {
   readonly theme: Theme;
   /** Seconds, or `undefined` to leave the pulses out. */
   readonly time: number | undefined;
+  /** Whether pulses are on traced links, which hang tighter than the rest. */
+  readonly tracing: boolean;
 };
 
 export type Renderer = {
@@ -50,8 +59,10 @@ const segmentsFor = (linkCount: number): number => {
 };
 
 /** Overlapping links add up, so the more there are, the fainter each one is. */
-const crowdingFade = (linkCount: number): number =>
-  Math.min(1, (3000 / Math.max(1, linkCount)) ** 0.4);
+const crowdingFade = (linkCount: number, isString: boolean): number =>
+  isString
+    ? Math.min(1, (400 / Math.max(1, linkCount)) ** 0.5)
+    : Math.min(1, (3000 / Math.max(1, linkCount)) ** 0.4);
 
 const compile = (
   gl: WebGL2RenderingContext,
@@ -157,6 +168,9 @@ const gather = (
   return result;
 };
 
+/** Traced links are pulled tight. Also in shaders.ts. */
+const TRACED_SAG = 0.35;
+
 /** Spreads phases evenly, whatever the number of pulses. */
 const GOLDEN_RATIO = 0.618_033_988_75;
 
@@ -188,10 +202,18 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
     { name: 'aShape', size: 1 },
     { name: 'aEmphasis', size: 1 },
   ]);
-  let counts = { nodes: 0, links: 0, pulses: 0 };
+  const cards = createLayer(gl, cardVertex, cardFragment, [
+    { name: 'aPosition', size: 2 },
+    { name: 'aSize', size: 2 },
+    { name: 'aAngle', size: 1 },
+    { name: 'aColor', size: 4 },
+    { name: 'aEmphasis', size: 1 },
+  ]);
+  const surface = createLayer(gl, surfaceVertex, surfaceFragment, []);
+  let counts = { nodes: 0, links: 0, pulses: 0, cards: 0 };
 
   return {
-    setScene: ({ graph, positions, styles }) => {
+    setScene: ({ graph, positions, styles, cards: paper }) => {
       const every = Uint32Array.from(graph.links.keys());
       links.upload('aSource', gather(positions, graph.sources, 2));
       links.upload('aTarget', gather(positions, graph.targets, 2));
@@ -202,7 +224,14 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
       nodes.upload('aColor', Float32Array.from(styles.nodeColors));
       nodes.upload('aRadius', Float32Array.from(styles.nodeRadii));
       nodes.upload('aShape', Float32Array.from(styles.nodeShapes));
+      if (paper) {
+        cards.upload('aPosition', Float32Array.from(positions));
+        cards.upload('aSize', Float32Array.from(paper.sizes));
+        cards.upload('aAngle', Float32Array.from(paper.angles));
+        cards.upload('aColor', Float32Array.from(styles.nodeColors));
+      }
       counts = {
+        cards: paper ? graph.nodes.length : 0,
         nodes: graph.nodes.length,
         links: graph.links.length,
         pulses: 0,
@@ -210,6 +239,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
     },
     setEmphasis: (emphasis) => {
       nodes.upload('aEmphasis', Float32Array.from(emphasis.nodes));
+      cards.upload('aEmphasis', Float32Array.from(emphasis.nodes));
       links.upload('aEmphasis', Float32Array.from(emphasis.links));
     },
     setPulses: ({ graph, positions }, indices) => {
@@ -223,7 +253,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
       );
       counts = { ...counts, pulses: indices.length };
     },
-    draw: ({ camera, size, theme, time }) => {
+    draw: ({ camera, size, theme, time, tracing }) => {
       const [red, green, blue, alpha] = parseColor(theme.background);
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(red * alpha, green * alpha, blue * alpha, alpha);
@@ -236,23 +266,43 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
         uViewport: [size.width, size.height],
         uZoom: camera.zoom,
       };
-      const segments = segmentsFor(counts.links);
-      links.draw(
+      if (theme.surface === 'cork') {
+        surface.draw({ ...view, uColor: parseColor(theme.background) }, 4, 1);
+      }
+      cards.draw(
         {
           ...view,
-          uCurvature: theme.linkCurvature,
-          uSegments: segments,
-          uOpacity: theme.linkOpacity * crowdingFade(counts.links),
           uDimmed: theme.dimmedOpacity,
+          uPaper: parseColor(theme.cardColor),
         },
-        (segments + 1) * 2,
-        counts.links,
+        4,
+        counts.cards,
       );
+      const isString = theme.linkTexture === 'string';
+      const segments = segmentsFor(counts.links);
+      const drawLinks = (shadow: 0 | 1) =>
+        links.draw(
+          {
+            ...view,
+            uCurvature: theme.linkCurvature,
+            uSag: theme.linkSag,
+            uSegments: segments,
+            uOpacity: theme.linkOpacity * crowdingFade(counts.links, isString),
+            uDimmed: theme.dimmedOpacity,
+            uString: isString ? 1 : 0,
+            uShadow: shadow,
+          },
+          (segments + 1) * 2,
+          counts.links,
+        );
+      if (isString) drawLinks(1);
+      drawLinks(0);
       if (time !== undefined) {
         pulses.draw(
           {
             ...view,
             uCurvature: theme.linkCurvature,
+            uSag: theme.linkSag * (tracing ? TRACED_SAG : 1),
             uTime: time,
             uRadius: theme.pulseRadius,
             uColor: parseColor(theme.pulseColor),
@@ -271,6 +321,8 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
       links.dispose();
       pulses.dispose();
       nodes.dispose();
+      cards.dispose();
+      surface.dispose();
     },
   };
 };
