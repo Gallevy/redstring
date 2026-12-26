@@ -13,7 +13,7 @@ A WebGL viewer for dependency graphs. You bring the nodes and links; redstring d
 ## Quick start
 
 ```bash
-npm install redstring
+npm install redstring@beta
 ```
 
 redstring is in beta: expect breaking changes between versions. The [changelog](https://github.com/Gallevy/redstring/blob/main/CHANGELOG.md) lists them. To try it without installing, clone the repository and run `pnpm dev`.
