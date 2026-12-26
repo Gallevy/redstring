@@ -1,0 +1,44 @@
+name: Bug report
+description: Something draws wrong, breaks or is slow
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: And what you expected instead. A screenshot helps for anything visual.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Smallest graph and options that show it
+      description: Please rename anything private. This issue is public.
+      render: ts
+      placeholder: |
+        createGraphView(container, {
+          graph: {
+            nodes: [{ id: 'a' }, { id: 'b' }],
+            links: [{ source: 'a', target: 'b' }],
+          },
+        });
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: redstring version
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Browser, operating system and GPU
+      description: Chrome lists the GPU under "GL_RENDERER" on chrome://gpu.
+    validations:
+      required: true
+  - type: input
+    id: scale
+    attributes:
+      label: Graph size
+      description: For performance problems, roughly how many nodes and links?

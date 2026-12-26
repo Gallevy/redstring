@@ -1,0 +1,136 @@
+# .github/workflows/pull-request.yaml
+name: PR
+
+on:
+  pull_request:
+    branches: ['main']
+
+# Reset to the minimum; the coverage job grants itself the one extra
+# permission it needs to leave its comment.
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm CLI
+        uses: pnpm/setup@v2
+        with:
+          runtime: node@26
+          cache: true
+
+      - name: Run format
+        run: pnpm run format:ci
+
+      - name: Run lint
+        run: pnpm run lint:ci
+
+      - name: Run typecheck
+        run: pnpm run typecheck
+
+      - name: Run tests
+        run: pnpm run test:ci
+
+      - name: Build project
+        run: pnpm run build:ci
+
+  # Reports this PR's coverage, compared against the target branch's.
+  #
+  # The suite runs once here, for the PR, and never for the target branch:
+  # `.github/workflows/coverage-baseline.yaml` measures main once per
+  # push and publishes the summary as an artifact, and this job downloads the
+  # newest one.
+  coverage:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      # Read the baseline workflow's runs, and download an artifact from one.
+      actions: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm CLI
+        uses: pnpm/setup@v2
+        with:
+          runtime: node@26
+          cache: true
+
+      - name: Run tests with coverage
+        run: pnpm run test:coverage
+
+      # The newest successful baseline this branch has published, rather than
+      # one matched to a particular commit: "how does this PR compare to main
+      # as it stands right now" is the question being asked, and the run that
+      # answers it is the last one that finished.
+      #
+      # Tolerates finding nothing. The workflow it names does not exist on
+      # the target branch until this change merges, and `gh` treats an
+      # unknown workflow as an error rather than an empty list.
+      - name: Find the target branch's coverage baseline
+        id: baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run_id="$(gh run list \
+            --repo "$GITHUB_REPOSITORY" \
+            --workflow coverage-baseline.yaml \
+            --branch "$GITHUB_BASE_REF" \
+            --status success \
+            --limit 1 \
+            --json databaseId \
+            --jq '.[0].databaseId // empty' 2>/dev/null || true)"
+          echo "run-id=${run_id}" >> "$GITHUB_OUTPUT"
+
+      # `continue-on-error`: a baseline is a nicety, not a gate. If the
+      # artifact has aged out or the run that held it was deleted, the answer
+      # is to report this PR's coverage without a comparison — never to fail
+      # a PR over the state of the branch it is aimed at.
+      - name: Download the target branch's coverage baseline
+        if: steps.baseline.outputs.run-id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage-baseline
+          path: .coverage-baseline
+          run-id: ${{ steps.baseline.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Note a missing baseline
+        if: hashFiles('.coverage-baseline/coverage-summary.json') == ''
+        run: echo "::warning::No coverage baseline published for ${GITHUB_BASE_REF}; reporting without a comparison."
+
+      - name: Report coverage
+        uses: davelosert/vitest-coverage-report-action@v2
+        with:
+          # Empty is how this action is told "no comparison" — passing a path
+          # that isn't there is not.
+          json-summary-compare-path: >-
+            ${{ hashFiles('.coverage-baseline/coverage-summary.json') != ''
+            && '.coverage-baseline/coverage-summary.json' || '' }}
+
+          # Blue on every row is what the action falls back to when nothing
+          # tells it what "good" looks like. These bands are a reading aid,
+          # not a gate: vitest's own `coverage.thresholds` would fail the run
+          # instead, and a PR that lands branches at 94.9% is not one anybody
+          # should have to fix before merging.
+          threshold-icons: "{0: '🔴', 90: '🟠', 95: '🟢'}"
+
+          # Six columns of two-line cells is what made the file table hard to
+          # read. "Uncovered Lines" is the widest of them and empty on most
+          # rows — and this job's log still carries the `text` reporter's
+          # copy, line numbers and all, for the rows where it isn't.
+          show-uncovered-lines: 'false'
+
+          # Worst first. Most changed files sit at 100% and say nothing; the
+          # one or two that don't are the reason to open the table at all.
+          sort-by: statements-asc
+
+          # Two decimals on a delta is noise at this suite's size.
+          comparison-decimal-places: 1

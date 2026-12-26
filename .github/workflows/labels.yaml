@@ -1,0 +1,39 @@
+# .github/workflows/labels.yaml
+#
+# Keeps the repository's labels in line with .github/labels.json, so that
+# adding or renaming one is reviewed like any other change. Labels missing
+# from the file are left alone: deleting one would strip it from every issue.
+name: Labels
+
+on:
+  push:
+    branches: ['main']
+    paths: ['.github/labels.json', '.github/workflows/labels.yaml']
+
+permissions: {}
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      issues: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Create or update labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          jq -c '.[]' .github/labels.json | while read -r label; do
+            gh label create "$(jq -r .name <<< "$label")" \
+              --repo "$GITHUB_REPOSITORY" --force \
+              --color "$(jq -r .color <<< "$label")" \
+              --description "$(jq -r .description <<< "$label")"
+          done
