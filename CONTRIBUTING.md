@@ -76,7 +76,7 @@ Apart from the placeholder in the setup below, nobody publishes by hand.
 
 `main` is in Changesets pre-release mode, on the `beta` tag. You add changesets as usual, but versions come out as `0.1.0-beta.0`, `0.1.0-beta.1` and so on.
 
-While npm only has betas, they are published as `latest`, so `npm install redstring` gets the newest one. After the first stable version, betas go to the `beta` tag instead.
+Betas are published under the `beta` tag, so people install them with `npm install redstring@beta`.
 
 To release the stable version, run `pnpm changeset pre exit` in a pull request of its own.
 
@@ -86,7 +86,7 @@ For maintainers, once per repository. Until step 2 is done, the release workflow
 
 1. Install a GitHub App on the repository with read and write access to contents and pull requests. Pull requests opened with the default token don't start workflows, so the Version Packages one could never pass its checks.
 2. Add its client ID as the Actions variable `RELEASE_APP_CLIENT_ID`, and its private key as the Actions secret `RELEASE_APP_PRIVATE_KEY`.
-3. npm only accepts a trusted publisher for a package that exists. If this one doesn't yet, publish a placeholder by hand, once, as `0.0.0-beta.0` with the `latest` tag. The `beta` in its version matters: Changesets publishes betas as `latest` only while every version on npm is a beta.
+3. npm only accepts a trusted publisher for a package that exists. If this one doesn't yet, publish a placeholder by hand, once. npm may hold it for approval and show its own `0.0.0-stage` version instead, which is enough.
 4. On npm, add this repository and `push-release.yaml` as the package's trusted publisher, and allow it to run `npm publish`. A new trusted publisher expires unless it publishes within two days, so do this right before a release.
 
 ## Labels
