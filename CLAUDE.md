@@ -20,9 +20,10 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first. It has the commands, the structur
 
 ## Things to know
 
-- `src/shaders.ts` computes a link's curve in one shared function, used by both links and pulses. Change it there or pulses drift off their links.
-- Emphasis is a number per node and link: 0 dimmed, 1 normal, 2 traced.
-- Positions are world units; link widths, pulse sizes and drag thresholds are CSS pixels.
+- The light moving along a link is part of the link's own shader, in `src/shaders.ts`. That is why every link can have one at no extra draw call.
+- Emphasis is a number per node and link: 0 dimmed, 1 normal, 2 traced, and 3 for the picked node.
+- There is no text until a node is picked. That is a design decision, not something missing.
+- Positions are world units; link widths, moving light and drag thresholds are CSS pixels, and the first two shrink a little when zoomed out.
 - The renderer is rebuilt from the current scene when the browser drops the WebGL context, so keep no state in it that the view can't upload again.
 
 ## Hooks and skills

@@ -15,7 +15,7 @@ description: Write the changeset for the current branch, or decide that it needs
    "redstring": patch
    ---
 
-   Labels keep their halo when the theme changes.
+   The label stays inside the view on small screens.
    ```
 
    Say what is different for them and, if it breaks something, what to change in their code. Leave out file names and internals.

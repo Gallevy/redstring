@@ -38,18 +38,31 @@ describe('traceFrom', () => {
 
   it('follows links downstream', () => {
     const trace = traceFrom(graph, 1, 'downstream');
-    expect([...trace.nodes]).toEqual([1, 3]);
-    expect([...trace.links]).toEqual([1]);
+    expect([...trace.nodes.keys()]).toEqual([1, 3]);
+    expect([...trace.links.keys()]).toEqual([1]);
   });
 
   it('follows links upstream', () => {
     const trace = traceFrom(graph, 1, 'upstream');
-    expect([...trace.nodes]).toEqual([1, 0, 2]);
+    expect([...trace.nodes.keys()]).toEqual([1, 0, 2]);
   });
 
   it('leaves out the other callers of a shared dependency', () => {
     const trace = traceFrom(graph, 0, 'both');
-    expect([...trace.nodes]).toEqual([0, 1, 3]);
+    expect([...trace.nodes.keys()]).toEqual([0, 1, 3]);
+  });
+
+  it('counts steps, and stops after as many as asked', () => {
+    const chain = graphOf('abcd', 'ab bc cd');
+    const trace = traceFrom(chain, 1, 'both', 1);
+    expect(trace.nodes).toEqual(
+      new Map([
+        [1, 0],
+        [2, 1],
+        [0, 1],
+      ]),
+    );
+    expect([...trace.links.keys()]).toEqual([1, 0]);
   });
 
   it('ends on cycles and self links', () => {

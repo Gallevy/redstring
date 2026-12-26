@@ -2,7 +2,7 @@
 export type GraphNode<Data = unknown> = {
   /** Unique within the graph. */
   readonly id: string;
-  /** Text drawn next to the node. Defaults to `id`. */
+  /** Its name, shown when the node is traced. Defaults to `id`. */
   readonly label?: string;
   /** Free-form category. Nodes of one kind share a default color. */
   readonly kind?: string;
@@ -31,30 +31,41 @@ export type NodeShape = 'circle' | 'square' | 'diamond';
 export type NodeStyle = {
   /** `#rgb`, `#rrggbb` or `#rrggbbaa`. */
   readonly color: string;
-  /** Radius in world units. */
+  /** Radius in world units. By default, it grows with the number of links. */
   readonly radius: number;
   readonly shape: NodeShape;
 };
 
 export type LinkStyle = {
-  /** One color for the whole link. By default it blends between its nodes. */
+  /** Defaults to the theme's `linkColor`. */
   readonly color?: string;
-  /** Width in CSS pixels. */
+  /** Color of the light moving along it. Defaults to the theme's `flowColor`. */
+  readonly flowColor?: string;
+  /** Width in CSS pixels. Links get thinner when zoomed far out. */
   readonly width: number;
 };
 
 export type Theme = {
   /** Canvas color, or `transparent` to show the page behind it. */
   readonly background: string;
+  /** Dots behind the graph. `transparent` leaves them out. */
+  readonly gridColor: string;
   readonly labelColor: string;
-  /** Drawn behind label text so it stays readable over links. */
-  readonly labelHalo: string;
+  readonly labelBackground: string;
+  readonly labelBorder: string;
+  /** A CSS `font` value. */
   readonly labelFont: string;
   /** Colors handed out to node kinds, in order of first appearance. */
   readonly palette: readonly string[];
-  readonly pulseColor: string;
-  /** Pulse radius in CSS pixels. */
-  readonly pulseRadius: number;
+  /** Color of links, or `source` for the color of the node they leave. */
+  readonly linkColor: string;
+  /**
+   * Color of the light that moves along links from source to target, or
+   * `source` for the color of the node they leave.
+   */
+  readonly flowColor: string;
+  /** Color of the marker around the traced node, and of the click's ripple. */
+  readonly markerColor: string;
   /** Bend of a link as a fraction of its length. `0` draws straight links. */
   readonly linkCurvature: number;
   /**
@@ -64,7 +75,7 @@ export type Theme = {
   readonly linkOpacity: number;
   /** Opacity of whatever a trace leaves out. */
   readonly dimmedOpacity: number;
-  /** Strength of the halo around nodes, from 0 to 1. */
+  /** Strength of the halo around nodes and moving light, from 0 to 1. */
   readonly glow: number;
 };
 

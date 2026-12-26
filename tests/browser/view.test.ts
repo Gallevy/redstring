@@ -4,7 +4,6 @@ import {
   type GraphView,
   type GraphViewOptions,
 } from '../../src/index.ts';
-import { samplePulses } from '../../src/view.ts';
 
 const WIDTH = 400;
 const HEIGHT = 300;
@@ -26,11 +25,17 @@ const EMPTY = { x: 200, y: 150 };
 
 const plain = {
   background: '#000',
+  gridColor: 'transparent',
+  linkColor: '#0f0',
   palette: ['#0f0'],
   linkCurvature: 0,
   glow: 0,
   dimmedOpacity: 0,
+  markerColor: 'transparent',
 };
+
+/** Only node cores are lit up beyond their own color. */
+const PIN = [expect.any(Number), 255, expect.any(Number)];
 
 let container: HTMLElement;
 let view: GraphView | undefined;
@@ -114,29 +119,33 @@ afterEach(() => {
 describe('drawing', () => {
   it('draws nodes and links where the layout puts them', async () => {
     show();
-    expect(await pixelAt(LEFT)).toEqual([0, 255, 0]);
-    expect(await pixelAt(RIGHT)).toEqual([0, 255, 0]);
+    expect(await pixelAt(LEFT)).toEqual(PIN);
+    expect(await pixelAt(RIGHT)).toEqual(PIN);
     expect((await pixelAt(EMPTY))[1]).toBeGreaterThan(20);
     expect(await pixelAt({ x: 200, y: 100 })).toEqual([0, 0, 0]);
   });
 
   it('dims what a trace leaves out', async () => {
     show().trace('left');
-    expect(await pixelAt(RIGHT)).toEqual([0, 255, 0]);
+    expect(await pixelAt(RIGHT)).toEqual(PIN);
     expect((await pixelAt(ALONE))[1]).toBeLessThan(60);
   });
 
   it('applies a new theme to what is already drawn', async () => {
     show().setTheme({ palette: ['#f00'] });
-    expect(await pixelAt(LEFT)).toEqual([255, 0, 0]);
+    expect(await pixelAt(LEFT)).toEqual([
+      255,
+      expect.any(Number),
+      expect.any(Number),
+    ]);
   });
 
   it('uses a custom layout', async () => {
     show({ layout: () => Float32Array.of(0, 0, 100, 0, 0, 60, -100, -60) });
-    expect(await pixelAt(EMPTY)).toEqual([0, 255, 0]);
+    expect(await pixelAt(EMPTY)).toEqual(PIN);
   });
 
-  it('moves pulses only while animating', async () => {
+  it('draws only once while nothing moves', async () => {
     const drawn = vi.spyOn(
       WebGL2RenderingContext.prototype,
       'drawArraysInstanced',
@@ -150,8 +159,50 @@ describe('drawing', () => {
     view!.destroy();
     show({ animate: true });
     await nextFrames(5);
-    // Links, pulses and nodes, on every frame.
+    // The grid, links and nodes, on every frame.
     expect(drawn.mock.calls.length).toBeGreaterThanOrEqual(9);
+  });
+
+  it('moves light along links in the color of the node they leave', async () => {
+    show({
+      animate: true,
+      theme: { ...plain, linkColor: '#000', flowColor: 'source', glow: 1 },
+    });
+    const greens = async () => {
+      const values: number[] = [];
+      for (let x = 100; x <= 300; x += 10) {
+        values.push((await pixelAt({ x, y: EMPTY.y }))[1]!);
+      }
+      return values;
+    };
+    const before = await greens();
+    // Dark string, with at least one light somewhere along it.
+    expect(Math.min(...before)).toBeLessThan(20);
+    expect(Math.max(...before)).toBeGreaterThan(60);
+    expect(await greens()).not.toEqual(before);
+  });
+
+  it('marks and names only the traced node', async () => {
+    show({ theme: { ...plain, markerColor: '#f00' } });
+    await nextFrames();
+    const label = view!.element.querySelector<HTMLElement>('[role=status]')!;
+    expect(label.hidden).toBe(true);
+
+    view!.trace('left');
+    await nextFrames();
+    expect(label.hidden).toBe(false);
+    expect(label.innerText).toContain('left');
+    expect(label.innerText).toContain('0 in, 1 out');
+    // Somewhere on the way up from the node, the ring is crossed.
+    let reddest = 0;
+    for (let y = LEFT.y - 60; y < LEFT.y - 18; y++) {
+      reddest = Math.max(reddest, (await pixelAt({ x: LEFT.x, y }))[0]!);
+    }
+    expect(reddest).toBeGreaterThan(150);
+
+    view!.trace(undefined);
+    await nextFrames();
+    expect(label.hidden).toBe(true);
   });
 
   it('draws again after the browser drops the WebGL context', async () => {
@@ -169,7 +220,7 @@ describe('drawing', () => {
     );
     extension.loseContext();
     await restored;
-    expect(await pixelAt(LEFT)).toEqual([0, 255, 0]);
+    expect(await pixelAt(LEFT)).toEqual(PIN);
   });
 });
 
@@ -200,7 +251,7 @@ describe('interaction', () => {
     pointer('pointermove', { x: LEFT.x + 40, y: LEFT.y });
     pointer('pointerup', { x: LEFT.x + 40, y: LEFT.y });
     expect(onNodeClick).not.toHaveBeenCalled();
-    expect(await pixelAt({ x: LEFT.x + 40, y: LEFT.y })).toEqual([0, 255, 0]);
+    expect(await pixelAt({ x: LEFT.x + 40, y: LEFT.y })).toEqual(PIN);
   });
 
   it('pinches around the middle of two fingers', async () => {
@@ -214,7 +265,7 @@ describe('interaction', () => {
     pointer('pointerup', { x: 175, y: 150 }, 1);
     pointer('pointerup', { x: 225, y: 150 }, 2);
     // Half the spread is half the zoom, so 150px from the middle becomes 75.
-    expect(await pixelAt({ x: 125, y: 150 })).toEqual([0, 255, 0]);
+    expect(await pixelAt({ x: 125, y: 150 })).toEqual(PIN);
     expect(onNodeClick).not.toHaveBeenCalled();
   });
 
@@ -230,7 +281,7 @@ describe('interaction', () => {
     });
     view!.element.dispatchEvent(wheel);
     expect(wheel.defaultPrevented).toBe(true);
-    expect(await pixelAt(LEFT)).toEqual([0, 255, 0]);
+    expect(await pixelAt(LEFT)).toEqual(PIN);
     // The other nodes moved away from the pointer.
     expect(await pixelAt(ALONE)).toEqual([0, 0, 0]);
   });
@@ -254,9 +305,9 @@ describe('interaction', () => {
     press('Escape');
     expect(onTraceChange).toHaveBeenLastCalledWith(undefined);
     press('ArrowLeft');
-    expect(await pixelAt({ x: LEFT.x + 60, y: LEFT.y })).toEqual([0, 255, 0]);
+    expect(await pixelAt({ x: LEFT.x + 60, y: LEFT.y })).toEqual(PIN);
     press('0');
-    expect(await pixelAt(LEFT)).toEqual([0, 255, 0]);
+    expect(await pixelAt(LEFT)).toEqual(PIN);
   });
 });
 
@@ -267,7 +318,7 @@ describe('lifecycle', () => {
     await nextFrames();
     container.style.display = 'block';
     await nextFrames();
-    expect(await pixelAt(LEFT)).toEqual([0, 255, 0]);
+    expect(await pixelAt(LEFT)).toEqual(PIN);
   });
 
   it('replaces the graph and drops the trace', async () => {
@@ -275,7 +326,7 @@ describe('lifecycle', () => {
     show({ onTraceChange }).trace('left');
     view!.setGraph({ nodes: [{ id: 'only' }], links: [] });
     expect(onTraceChange).toHaveBeenLastCalledWith(undefined);
-    expect(await pixelAt(EMPTY)).toEqual([0, 255, 0]);
+    expect(await pixelAt(EMPTY)).toEqual(PIN);
     expect(() => view!.trace('left')).toThrow('no node with id "left"');
   });
 
@@ -303,13 +354,5 @@ describe('lifecycle', () => {
     element.dispatchEvent(new PointerEvent('pointerdown', { button: 0 }));
     element.dispatchEvent(new PointerEvent('pointerup', { button: 0 }));
     expect(onNodeClick).not.toHaveBeenCalled();
-  });
-});
-
-describe('samplePulses', () => {
-  it('spreads them over all links and respects the limit', () => {
-    expect(samplePulses([0, 1, 2, 3, 4, 5], 3)).toEqual([0, 2, 4]);
-    expect(samplePulses([7, 8], 400)).toEqual([7, 8]);
-    expect(samplePulses([7, 8], 0)).toEqual([]);
   });
 });

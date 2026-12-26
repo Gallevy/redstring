@@ -7,12 +7,12 @@ description: Look at the graph in a real browser after a change to drawing, layo
 
 1. Start `pnpm dev` in the background and open the address it prints. Stop it when you are done.
 2. In a browser you can drive, screenshot each of these at a device pixel ratio of 2:
-   - the bookshop graph, untouched
+   - the 60 node graph, untouched
    - the same graph with a node in the middle traced
-   - 2,000 nodes fitted, then zoomed in until labels appear
+   - 2,000 nodes fitted, then zoomed in
 3. Check in the pictures:
-   - pulses sit on their links, including on long curved ones
-   - labels don't overlap, and none is cut off at the edges
+   - light runs from source to target on every link, including short and long curved ones
+   - no text shows until a node is picked, and then its label is inside the view
    - the trace stands out, and the rest is dimmed but still visible
    - nodes are crisp at every zoom level
 4. If the change could affect speed, count animation frames for three seconds at 100,000 nodes, before and after. Check the GPU name first (`UNMASKED_RENDERER_WEBGL`): with SwiftShader there is no GPU and the numbers mean nothing.
