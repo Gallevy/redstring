@@ -16,7 +16,7 @@ A WebGL viewer for dependency graphs. You bring the nodes and links; redstring d
 npm install redstring
 ```
 
-The first release is not on npm yet. Until it is, clone the repository and run `pnpm dev` to try it.
+redstring is in beta: expect breaking changes between versions. The [changelog](https://github.com/Gallevy/redstring/blob/main/CHANGELOG.md) lists them. To try it without installing, clone the repository and run `pnpm dev`.
 
 ```ts
 import { createGraphView } from 'redstring';
