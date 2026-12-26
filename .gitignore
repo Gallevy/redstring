@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+
+# This project uses pnpm, so only pnpm-lock.yaml is committed
+/package-lock.json
+/yarn.lock
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build outputs
+dist/
+*.tsbuildinfo
+
+# Test coverage, and the target branch's cached summary that a PR run is
+# compared against (.github/workflows/coverage-baseline.yaml)
+coverage/
+.coverage-baseline/
+
+# Screenshots vitest takes of failing browser tests
+.vitest-attachments/
+__screenshots__/
+
+# Personal Claude Code state. Shared skills, hooks and settings are committed.
+.claude/settings.local.json
+.claude/worktrees/
+.claude/scheduled_tasks.lock
