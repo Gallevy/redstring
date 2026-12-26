@@ -50,31 +50,81 @@ export const bookshop: Graph = {
   ],
 };
 
-/** The same graph for the same size, so runs can be compared. */
+const WORDS =
+  'billing search basket profile stock review coupon address invoice shipping catalog session rating refund banner gallery wishlist order price tax'.split(
+    ' ',
+  );
+const FORMS = [
+  { kind: 'view', suffix: 'page' },
+  { kind: 'widget', suffix: 'panel' },
+  { kind: 'client', suffix: 'query' },
+  { kind: 'service', suffix: 'worker' },
+  { kind: 'event', suffix: 'topic' },
+  { kind: 'store', suffix: 'table' },
+];
+
+/**
+ * An invented network with what real ones have: groups that mostly know each
+ * other, a few hubs that everything uses, loops, and pairs that call each
+ * other. It is the same graph for the same size, so runs can be compared.
+ */
 export const generateGraph = (nodeCount: number): Graph => {
-  const kinds = ['page', 'widget', 'endpoint', 'service', 'table'];
-  const perKind = Math.floor(nodeCount / kinds.length);
-  let seed = 1;
+  let seed = 29 + nodeCount;
   const random = () => {
     seed = (seed * 16_807) % 2_147_483_647;
     return seed / 2_147_483_647;
   };
-  const nodes = kinds.flatMap((kind) =>
-    Array.from({ length: perKind }, (_, index) => ({
-      id: `${kind}-${index}`,
-      kind,
+  const below = (limit: number) => Math.floor(random() * limit);
+
+  const groupCount = Math.round(1.5 + Math.sqrt(nodeCount) * 0.62);
+  const hubCount = Math.max(2, Math.round(Math.sqrt(nodeCount) / 9));
+  // Every link adds both its ends to their group's list. Picking from it
+  // favors nodes that already have many links, which is how hubs grow.
+  const ends = Array.from({ length: groupCount }, (): number[] => []);
+  const groupOf: number[] = [];
+  const seen = new Set<number>();
+  const pairs: { source: number; target: number }[] = [];
+  const link = (source: number, target: number) => {
+    const key = source * nodeCount + target;
+    if (source === target || seen.has(key)) return;
+    seen.add(key);
+    pairs.push({ source, target });
+    ends[groupOf[source]!]!.push(source);
+    ends[groupOf[target]!]!.push(target);
+  };
+  const linkEitherWay = (a: number, b: number) =>
+    random() < 0.5 ? link(a, b) : link(b, a);
+
+  const nodes = Array.from({ length: nodeCount }, (_, node) => {
+    const group =
+      node < groupCount ? node : Math.floor(groupCount * random() ** 1.5);
+    groupOf.push(group);
+    const known = ends[group]!;
+    if (known.length > 0) {
+      linkEitherWay(node, known[below(known.length)]!);
+      if (random() < 0.42) linkEitherWay(node, known[below(known.length)]!);
+    } else {
+      known.push(node);
+    }
+    const form = FORMS[below(FORMS.length)]!;
+    const word = WORDS[(group * 7 + below(9)) % WORDS.length]!;
+    return { id: `${word}-${form.suffix}-${node + 1}`, kind: form.kind };
+  });
+
+  for (let node = 0; node < nodeCount; node++) {
+    if (random() < 0.13) link(node, below(Math.min(hubCount, nodeCount)));
+    if (random() < 0.15) {
+      const other = ends[(groupOf[node]! + 1 + below(3)) % groupCount]!;
+      if (other.length > 0) link(node, other[below(other.length)]!);
+    }
+  }
+  const returning = pairs.filter(() => random() < 0.07);
+  for (const { source, target } of returning) link(target, source);
+  return {
+    nodes,
+    links: pairs.map(({ source, target }) => ({
+      source: nodes[source]!.id,
+      target: nodes[target]!.id,
     })),
-  );
-  const links = kinds.slice(1).flatMap((kind, previous) =>
-    Array.from({ length: perKind * 3 }, (_, index) => {
-      const source = index % perKind;
-      const drift = Math.round((random() - 0.5) * Math.min(perKind, 40));
-      const target = Math.min(perKind - 1, Math.max(0, source + drift));
-      return {
-        source: `${kinds[previous]}-${source}`,
-        target: `${kind}-${target}`,
-      };
-    }),
-  );
-  return { nodes, links };
+  };
 };

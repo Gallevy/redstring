@@ -1,4 +1,4 @@
-import type { IndexedGraph } from './graph.ts';
+import { linksOf, type IndexedGraph } from './graph.ts';
 import type {
   GraphLink,
   GraphNode,
@@ -12,26 +12,29 @@ import type {
 export type Rgba = readonly [number, number, number, number];
 
 export const defaultTheme: Theme = {
-  background: '#0d1117',
-  labelColor: '#e6edf3',
-  labelHalo: '#0d1117',
-  labelFont: '12px system-ui, sans-serif',
+  background: '#0b0b0d',
+  gridColor: '#ffffff12',
+  labelColor: '#f4f1ee',
+  labelBackground: '#0d0c0eee',
+  labelBorder: '#ffffff3d',
+  labelFont: '13px/1.4 system-ui, sans-serif',
   palette: [
-    '#2dd4a7',
-    '#8b7cf6',
-    '#f5a524',
     '#38bdf8',
+    '#ffb02e',
+    '#a98bff',
+    '#34d399',
     '#f472b6',
+    '#e7e5e4',
+    '#ff5d6c',
     '#a3e635',
-    '#fb7185',
-    '#94a3b8',
   ],
-  pulseColor: '#ff4d4f',
-  pulseRadius: 3,
-  linkCurvature: 0.16,
-  linkOpacity: 0.35,
-  dimmedOpacity: 0.08,
-  glow: 0.5,
+  linkColor: '#7d8593',
+  flowColor: 'source',
+  markerColor: '#ffffff',
+  linkCurvature: 0.24,
+  linkOpacity: 0.85,
+  dimmedOpacity: 0.12,
+  glow: 0.6,
 };
 
 /** @throws When `color` isn't hex or `transparent`. */
@@ -64,14 +67,23 @@ export type ResolvedStyles = {
   readonly nodeColors: Float32Array;
   readonly nodeRadii: Float32Array;
   readonly nodeShapes: Float32Array;
-  /** RGBA at the source, then RGBA at the target, per link. */
+  /** RGBA per link. */
   readonly linkColors: Float32Array;
+  /** RGBA per link, of the light moving along it. */
+  readonly flowColors: Float32Array;
   readonly linkWidths: Float32Array;
 };
 
 export type StyleOptions<NodeData, LinkData> = {
   readonly nodeStyle?: (node: GraphNode<NodeData>) => Partial<NodeStyle>;
   readonly linkStyle?: (link: GraphLink<LinkData>) => Partial<LinkStyle>;
+};
+
+/** Hubs stand out, without the biggest ones covering their neighbors. */
+const defaultRadius = (graph: IndexedGraph, node: number): number => {
+  const degree =
+    linksOf(graph.outgoing, node).length + linksOf(graph.incoming, node).length;
+  return Math.min(32, 7.4 + 2.4 * Math.sqrt(degree));
 };
 
 export const resolveStyles = <NodeData, LinkData>(
@@ -96,7 +108,7 @@ export const resolveStyles = <NodeData, LinkData>(
   graph.nodes.forEach((node, index) => {
     const style = {
       color: colorOfKind(node.kind),
-      radius: 7,
+      radius: defaultRadius(graph, index),
       shape: 'circle' as const,
       ...nodeStyle?.(node),
     };
@@ -105,18 +117,27 @@ export const resolveStyles = <NodeData, LinkData>(
     nodeShapes[index] = shapeCodes[style.shape];
   });
 
-  const linkColors = new Float32Array(graph.links.length * 8);
+  const linkColors = new Float32Array(graph.links.length * 4);
+  const flowColors = new Float32Array(graph.links.length * 4);
   const linkWidths = new Float32Array(graph.links.length);
   graph.links.forEach((link, index) => {
     const style = linkStyle?.(link);
-    const nodeColor = (node: number) =>
-      nodeColors.subarray(node * 4, node * 4 + 4);
-    const own =
-      style?.color === undefined ? undefined : parseColor(style.color);
-    linkColors.set(own ?? nodeColor(graph.sources[index]!), index * 8);
-    linkColors.set(own ?? nodeColor(graph.targets[index]!), index * 8 + 4);
+    const source = graph.sources[index]!;
+    const resolve = (color: string) =>
+      color === 'source'
+        ? nodeColors.subarray(source * 4, source * 4 + 4)
+        : parseColor(color);
+    linkColors.set(resolve(style?.color ?? theme.linkColor), index * 4);
+    flowColors.set(resolve(style?.flowColor ?? theme.flowColor), index * 4);
     linkWidths[index] = style?.width ?? 1.5;
   });
 
-  return { nodeColors, nodeRadii, nodeShapes, linkColors, linkWidths };
+  return {
+    nodeColors,
+    nodeRadii,
+    nodeShapes,
+    linkColors,
+    flowColors,
+    linkWidths,
+  };
 };

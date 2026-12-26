@@ -37,8 +37,8 @@ Use invented data in examples, tests and issues, never a graph of a private code
 | --- | --- |
 | `src/view.ts` | The public view: input, camera, lifecycle |
 | `src/renderer.ts`, `src/shaders.ts` | WebGL2. The only files that know about the GPU |
-| `src/labels.ts` | Text, on a 2D canvas over the graph |
-| `src/graph.ts`, `src/trace.ts`, `src/layout.ts`, `src/style.ts`, `src/camera.ts`, `src/picking.ts` | Pure logic, tested without a browser |
+| `src/label.ts` | The name of the picked node, as an element over the canvas |
+| `src/graph.ts`, `src/trace.ts`, `src/layout.ts`, `src/network.ts`, `src/style.ts`, `src/camera.ts`, `src/picking.ts` | Pure logic, tested without a browser |
 | `demo/` | The page behind `pnpm dev`, with sample graphs |
 | `tests/unit`, `tests/browser` | Tests |
 
@@ -63,7 +63,7 @@ pnpm changeset
 
 Docs, CI, refactors and tests need no changeset. A bot comments on each pull request saying whether it has one, and never blocks it.
 
-Pull requests are squashed, and the title becomes the commit message, so write it as a [conventional commit](https://www.conventionalcommits.org): `fix(labels): keep the halo on light themes`.
+Pull requests are squashed, and the title becomes the commit message, so write it as a [conventional commit](https://www.conventionalcommits.org): `fix(label): stay inside the view on small screens`.
 
 ## How releases happen
 

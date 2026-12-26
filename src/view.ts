@@ -9,8 +9,9 @@ import {
   type Size,
 } from './camera.ts';
 import { indexGraph, type IndexedGraph } from './graph.ts';
-import { drawLabels, labelOrder } from './labels.ts';
-import { layeredLayout, suppliedPositions, type Layout } from './layout.ts';
+import { createLabel } from './label.ts';
+import { suppliedPositions, type Layout } from './layout.ts';
+import { networkLayout } from './network.ts';
 import { createPicker } from './picking.ts';
 import { createRenderer, type Scene } from './renderer.ts';
 import { defaultTheme, resolveStyles } from './style.ts';
@@ -30,7 +31,7 @@ export type GraphViewOptions<NodeData = unknown, LinkData = unknown> = {
   readonly graph: Graph<NodeData, LinkData>;
   /**
    * Places the nodes. By default the positions on the nodes are used when
-   * every node has one, and `layeredLayout()` otherwise.
+   * every node has one, and `networkLayout()` otherwise.
    */
   readonly layout?: Layout;
   readonly theme?: Partial<Theme>;
@@ -38,15 +39,19 @@ export type GraphViewOptions<NodeData = unknown, LinkData = unknown> = {
   readonly linkStyle?: (link: GraphLink<LinkData>) => Partial<LinkStyle>;
   /** Which way a trace follows links. Defaults to `both`. */
   readonly traceDirection?: TraceDirection;
+  /**
+   * How many steps a trace goes. In a well connected graph, following every
+   * link reaches nearly everything, so this defaults to 2. `Infinity` follows
+   * them all.
+   */
+  readonly traceDepth?: number;
   /** Whether clicking a node traces it. Defaults to `true`. */
   readonly traceOnClick?: boolean;
   /**
-   * Whether pulses move along the links. By default they do, unless the
+   * Whether light moves along the links. By default they do, unless the
    * person asked their system for reduced motion.
    */
   readonly animate?: boolean;
-  /** Most links that carry a pulse at once. Defaults to 400. */
-  readonly maxPulses?: number;
   /** Describes the graph to screen readers. */
   readonly ariaLabel?: string;
   readonly onNodeClick?: (node: GraphNode<NodeData>) => void;
@@ -63,7 +68,7 @@ export type GraphView<NodeData = unknown, LinkData = unknown> = {
   readonly setGraph: (graph: Graph<NodeData, LinkData>) => void;
   /** Changes only the given parts of the theme. */
   readonly setTheme: (theme: Partial<Theme>) => void;
-  /** Lights up everything connected to a node. `undefined` clears it. */
+  /** Marks and names a node and lights up what it touches. `undefined` clears it. */
   readonly trace: (nodeId: string | undefined) => void;
   /** Brings the given nodes into view, or the whole graph without any. */
   readonly fit: (nodeIds?: readonly string[]) => void;
@@ -76,17 +81,10 @@ const DRAG_THRESHOLD = 4;
 /** How far outside a node a click still counts, in CSS pixels. */
 const PICK_SLACK = 5;
 
-/** At most `max` links, spread evenly over the ones given. */
-export const samplePulses = (
-  links: ArrayLike<number>,
-  max: number,
-): readonly number[] => {
-  const count = Math.min(links.length, Math.max(0, max));
-  return Array.from(
-    { length: count },
-    (_, index) => links[Math.floor((index * links.length) / count)]!,
-  );
-};
+/** How long the ripple of a click lasts, in seconds. */
+const RIPPLE_TIME = 0.6;
+/** Time starts over every hour, as shaders lose precision on big numbers. */
+const TIME_SPAN = 3600;
 
 const createCanvas = (parent: HTMLElement): HTMLCanvasElement => {
   const canvas = document.createElement('canvas');
@@ -108,7 +106,7 @@ export const createGraphView = <NodeData = unknown, LinkData = unknown>(
   const {
     traceDirection = 'both',
     traceOnClick = true,
-    maxPulses = 400,
+    traceDepth = 2,
     ariaLabel = 'Dependency graph',
   } = options;
   let theme: Theme = { ...defaultTheme, ...options.theme };
@@ -116,7 +114,7 @@ export const createGraphView = <NodeData = unknown, LinkData = unknown>(
   const buildScene = (graph: IndexedGraph<NodeData, LinkData>) => {
     const layout: Layout =
       options.layout ??
-      ((indexed) => suppliedPositions(indexed) ?? layeredLayout()(indexed));
+      ((indexed) => suppliedPositions(indexed) ?? networkLayout()(indexed));
     const positions = layout(graph);
     if (positions.length !== graph.nodes.length * 2) {
       throw new Error(
@@ -130,7 +128,6 @@ export const createGraphView = <NodeData = unknown, LinkData = unknown>(
     };
     return {
       scene,
-      order: labelOrder(scene),
       picker: createPicker(positions, scene.styles.nodeRadii),
     };
   };
@@ -145,8 +142,7 @@ export const createGraphView = <NodeData = unknown, LinkData = unknown>(
   element.setAttribute('role', 'application');
   element.setAttribute('aria-label', ariaLabel);
   const canvas = createCanvas(element);
-  const labelCanvas = createCanvas(element);
-  const labelContext = labelCanvas.getContext('2d')!;
+  const label = createLabel(element);
   let renderer = createRenderer(canvas);
   container.append(element);
 
@@ -156,13 +152,14 @@ export const createGraphView = <NodeData = unknown, LinkData = unknown>(
 
   let size: Size = { width: 0, height: 0 };
   let camera: Camera = { x: 0, y: 0, zoom: 1 };
-  let traced: { node: number; result: IndexedTrace } | undefined;
+  let traced: { node: number; result: IndexedTrace; since: number } | undefined;
+  let ripple: { position: Point; since: number } | undefined;
   let hovered: number | undefined;
   // Fitting needs a size, which a hidden container doesn't have yet.
   let fitWanted: Iterable<number> | 'all' | undefined = 'all';
   let onScreen = true;
   let contextLost = false;
-  let labelsStale = true;
+  let labelStale = true;
   let frameRequest: number | undefined;
 
   const isAnimating = () => options.animate ?? !reducedMotion.matches;
@@ -181,27 +178,44 @@ export const createGraphView = <NodeData = unknown, LinkData = unknown>(
         size,
       );
       fitWanted = undefined;
-      labelsStale = true;
+      labelStale = true;
     }
     const animating = isAnimating();
+    const { graph, positions, styles } = built.scene;
+    // Without motion, whatever a click sets off is shown as already finished.
+    const ageOf = (since: number) =>
+      animating ? Math.max(0, now - since) / 1000 : RIPPLE_TIME;
+    if (ripple && ageOf(ripple.since) >= RIPPLE_TIME) ripple = undefined;
     renderer.draw({
       camera,
       size,
       theme,
-      time: animating ? now / 1000 : undefined,
+      time: animating ? (now / 1000) % TIME_SPAN : 0,
+      marker: traced && {
+        position: {
+          x: positions[traced.node * 2]!,
+          y: positions[traced.node * 2 + 1]!,
+        },
+        radius: styles.nodeRadii[traced.node]!,
+        age: ageOf(traced.since),
+      },
+      ripple: ripple && {
+        position: ripple.position,
+        age: ageOf(ripple.since),
+      },
     });
-    if (labelsStale) {
-      drawLabels(labelContext, {
-        ...built,
+    if (labelStale) {
+      label.update({
+        scene: built.scene,
+        node: traced?.node,
+        avoid: traced?.result.nodes.keys() ?? [],
         camera,
         size,
         theme,
-        only: traced?.result.nodes,
-        pinned: [hovered, traced?.node].filter((node) => node !== undefined),
       });
-      labelsStale = false;
+      labelStale = false;
     }
-    if (animating && built.scene.graph.links.length > 0) requestDraw();
+    if (animating && graph.nodes.length > 0) requestDraw();
   };
 
   const requestDraw = () => {
@@ -209,7 +223,7 @@ export const createGraphView = <NodeData = unknown, LinkData = unknown>(
   };
 
   const redraw = () => {
-    labelsStale = true;
+    labelStale = true;
     requestDraw();
   };
 
@@ -220,22 +234,21 @@ export const createGraphView = <NodeData = unknown, LinkData = unknown>(
 
   const uploadTrace = () => {
     const { graph } = built.scene;
-    const level = (members: ReadonlySet<number> | undefined, count: number) => {
+    // The nearest step is brightest. Further ones look as they normally do.
+    const level = (
+      members: ReadonlyMap<number, number> | undefined,
+      count: number,
+    ) => {
       const values = new Float32Array(count).fill(members ? 0 : 1);
-      for (const member of members ?? []) values[member] = 2;
+      for (const [member, steps] of members ?? []) {
+        values[member] = Math.max(1, 3 - steps);
+      }
       return values;
     };
     renderer.setEmphasis({
       nodes: level(traced?.result.nodes, graph.nodes.length),
       links: level(traced?.result.links, graph.links.length),
     });
-    renderer.setPulses(
-      built.scene,
-      samplePulses(
-        [...(traced?.result.links ?? graph.links.keys())],
-        maxPulses,
-      ),
-    );
   };
 
   const upload = () => {
@@ -258,16 +271,20 @@ export const createGraphView = <NodeData = unknown, LinkData = unknown>(
     traced =
       node === undefined
         ? undefined
-        : { node, result: traceFrom(graph, node, traceDirection) };
+        : {
+            node,
+            result: traceFrom(graph, node, traceDirection, traceDepth),
+            since: performance.now(),
+          };
     uploadTrace();
     redraw();
     options.onTraceChange?.(
       traced && {
         nodeId: graph.nodes[traced.node]!.id,
-        nodeIds: [...traced.result.nodes].map(
+        nodeIds: [...traced.result.nodes.keys()].map(
           (index) => graph.nodes[index]!.id,
         ),
-        linkIndices: [...traced.result.links],
+        linkIndices: [...traced.result.links.keys()],
       },
     );
   };
@@ -276,7 +293,6 @@ export const createGraphView = <NodeData = unknown, LinkData = unknown>(
     if (node === hovered) return;
     hovered = node;
     element.style.cursor = node === undefined ? 'grab' : 'pointer';
-    redraw();
     options.onNodeHover?.(
       node === undefined ? undefined : built.scene.graph.nodes[node],
     );
@@ -333,7 +349,13 @@ export const createGraphView = <NodeData = unknown, LinkData = unknown>(
   const onPointerUp = (event: PointerEvent) => {
     if (!pointers.delete(event.pointerId)) return;
     if (pointers.size > 0 || travelled >= DRAG_THRESHOLD) return;
-    const node = nodeAt(pointOf(event));
+    const point = pointOf(event);
+    const node = nodeAt(point);
+    ripple = {
+      position: toWorld(camera, size, point),
+      since: performance.now(),
+    };
+    requestDraw();
     if (traceOnClick) setTrace(node === traced?.node ? undefined : node);
     if (node !== undefined) {
       options.onNodeClick?.(built.scene.graph.nodes[node]!);
@@ -409,11 +431,8 @@ export const createGraphView = <NodeData = unknown, LinkData = unknown>(
     const { clientWidth: width, clientHeight: height } = element;
     const ratio = devicePixelRatio;
     size = { width, height };
-    for (const target of [canvas, labelCanvas]) {
-      target.width = Math.round(width * ratio);
-      target.height = Math.round(height * ratio);
-    }
-    labelContext.setTransform(ratio, 0, 0, ratio, 0, 0);
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
     redraw();
   };
   const resizeObserver = new ResizeObserver(() => {

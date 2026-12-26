@@ -1,11 +1,11 @@
 # redstring
 
-A WebGL viewer for dependency graphs. You bring the nodes and links; redstring draws them, animates what flows between them, and lights up everything a node touches when you click it.
+A WebGL viewer for dependency graphs. You bring the nodes and links; redstring draws them, shows which way everything flows, and lights up what a node touches when you click it.
 
-![A bookshop graph with one node traced: its path is lit and the rest is dimmed](docs/demo.png)
+![A network of 60 nodes in six colors, joined by gray links with colored light running along them](docs/demo.jpg)
 
 - **Agnostic.** It takes plain data and a DOM element. It doesn't know where the graph came from, and it works with any framework or none.
-- **Fast.** Everything is drawn on the GPU in three draw calls. See [Large graphs](#large-graphs).
+- **Fast.** Everything is drawn on the GPU in a handful of draw calls. See [Large graphs](#large-graphs).
 - **Small.** No runtime dependencies.
 
 > redstring is in early development. Until 1.0, minor releases can change the API.
@@ -44,11 +44,13 @@ A link points from whatever depends on something to what it depends on. The grap
 
 | Action | Pointer | Keyboard |
 | --- | --- | --- |
-| Trace a node | Click it | |
+| Trace a node, which also names it | Click it | |
 | Clear the trace | Click it again, or click empty space | <kbd>Esc</kbd> |
 | Pan | Drag | Arrow keys |
 | Zoom | Wheel or pinch | <kbd>+</kbd> <kbd>-</kbd> |
 | Fit everything | | <kbd>0</kbd> |
+
+![One node is picked: a ring marks it, a label names it, what it touches is lit and the rest is dimmed](docs/trace.jpg)
 
 The view also has methods for the same things:
 
@@ -56,7 +58,7 @@ The view also has methods for the same things:
 view.trace('POST /order'); // view.trace(undefined) clears it
 view.fit(['checkout', 'orders']); // view.fit() shows everything
 view.setGraph(nextGraph);
-view.setTheme({ background: '#ffffff', labelColor: '#1f2328', labelHalo: '#ffffff' });
+view.setTheme({ linkColor: '#ff2d3f', flowColor: '#6fe3ff' });
 view.destroy();
 ```
 
@@ -66,21 +68,38 @@ view.destroy();
 | --- | --- | --- |
 | `graph` | required | `{ nodes, links }` |
 | `layout` | see [Layout](#layout) | Places the nodes |
-| `theme` | `defaultTheme` | Any part of it: background, palette, curvature, opacity, glow, pulses, labels |
-| `nodeStyle` | by `kind` | `(node) => ({ color, radius, shape })`, any of them. Shapes are `circle`, `square` and `diamond` |
-| `linkStyle` | blends its two nodes | `(link) => ({ color, width })`, any of them |
+| `theme` | `defaultTheme` | Any part of it. See [Colors](#colors) |
+| `nodeStyle` | color by `kind`, size by number of links | `(node) => ({ color, radius, shape })`, any of them. Shapes are `circle`, `square` and `diamond` |
+| `linkStyle` | from the theme | `(link) => ({ color, flowColor, width })`, any of them |
 | `traceDirection` | `'both'` | `'downstream'`, `'upstream'` or `'both'` |
+| `traceDepth` | `2` | How many steps a trace goes. `Infinity` follows every link, which in a well connected graph reaches nearly everything |
 | `traceOnClick` | `true` | |
-| `animate` | on, unless the system asks for reduced motion | Moves pulses along the links |
-| `maxPulses` | `400` | While tracing, pulses stay on the traced links |
+| `animate` | on, unless the system asks for reduced motion | Moves light along the links, from source to target. Without motion, it stands still and still points the way |
 | `ariaLabel` | `'Dependency graph'` | |
 | `onNodeClick`, `onNodeHover`, `onTraceChange` | | Callbacks |
 
-Colors are `#rgb`, `#rrggbb` or `#rrggbbaa`. Put anything you want back in a callback on a node's or link's `data`.
+Put anything you want back in a callback on a node's or link's `data`.
+
+## Colors
+
+By default each kind of node gets its own color, links are gray, and the light moving along a link has the color of the node it comes from. The theme changes any of it:
+
+```ts
+createGraphView(container, {
+  graph,
+  theme: {
+    palette: ['#38bdf8', '#ffb02e', '#a98bff'], // one per kind, in order
+    linkColor: '#ff2d3f', // or 'source', for the color of the node it leaves
+    flowColor: 'source',
+  },
+});
+```
+
+Colors are `#rgb`, `#rrggbb` or `#rrggbbaa`. For a light page, also set `background`, `gridColor`, `markerColor`, `labelColor`, `labelBackground` and `labelBorder`.
 
 ## Layout
 
-If every node has an `x` and a `y`, those are used as they are. Otherwise `layeredLayout()` arranges the graph left to right, dependents before what they depend on.
+If every node has an `x` and a `y`, those are used as they are. Otherwise `networkLayout()` pulls linked nodes together and pushes the rest apart, so that groups and hubs show. For a graph that mostly runs one way, `layeredLayout()` arranges it left to right, dependents before what they depend on.
 
 A layout is a function from the graph to a flat array of coordinates, so any other one can be plugged in:
 
@@ -103,10 +122,11 @@ Measured with the demo on a GeForce GTX 1080 Ti at 2400 × 1440 pixels:
 
 | Nodes | Links | Frames per second | Time to load |
 | --- | --- | --- | --- |
-| 20,000 | 48,000 | 240 (capped there) | 0.2 s |
-| 100,000 | 240,000 | about 60 | 1.3 s |
+| 2,000 | 3,500 | 240 (capped there) | 0.5 s |
+| 20,000 | 36,000 | 240 (capped there) | 1.4 s |
+| 100,000 | 181,000 | about 85 | 3.6 s |
 
-- About half of the loading time is the layout. Computing positions ahead of time and putting them on the nodes skips it.
+- Most of the loading time is the layout, and the page waits for it. Computing positions ahead of time and putting them on the nodes skips it, and `layeredLayout()` is faster than `networkLayout()`.
 - Nothing is drawn while the view is off screen, or when nothing moves and `animate` is `false`.
 - At this size a whole graph is a texture more than a diagram. Showing the part that answers a question usually says more.
 

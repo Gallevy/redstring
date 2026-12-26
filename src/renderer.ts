@@ -1,12 +1,14 @@
-import type { Camera, Size } from './camera.ts';
+import type { Camera, Point, Size } from './camera.ts';
 import type { IndexedGraph } from './graph.ts';
 import {
+  gridFragment,
+  gridVertex,
   linkFragment,
   linkVertex,
+  markerFragment,
+  markerVertex,
   nodeFragment,
   nodeVertex,
-  pulseFragment,
-  pulseVertex,
 } from './shaders.ts';
 import { parseColor, type ResolvedStyles } from './style.ts';
 import type { Theme } from './types.ts';
@@ -17,25 +19,36 @@ export type Scene = {
   readonly styles: ResolvedStyles;
 };
 
-/** Per item: 0 is dimmed, 1 is normal, 2 is traced. */
+/**
+ * Per item: 0 is dimmed, 1 is normal, 2 is traced. For nodes, 3 is the one that
+ * was picked.
+ */
 export type Emphasis = {
   readonly nodes: Float32Array;
   readonly links: Float32Array;
+};
+
+export type Marker = {
+  readonly position: Point;
+  /** Seconds since the click. */
+  readonly age: number;
 };
 
 export type Frame = {
   readonly camera: Camera;
   readonly size: Size;
   readonly theme: Theme;
-  /** Seconds, or `undefined` to leave the pulses out. */
-  readonly time: number | undefined;
+  /** Seconds. Everything that moves stands still while this does. */
+  readonly time: number;
+  /** Goes around the picked node, whose radius is in world units. */
+  readonly marker: (Marker & { readonly radius: number }) | undefined;
+  /** Where a click landed. */
+  readonly ripple: Marker | undefined;
 };
 
 export type Renderer = {
   readonly setScene: (scene: Scene) => void;
   readonly setEmphasis: (emphasis: Emphasis) => void;
-  /** Chooses which links carry a pulse. */
-  readonly setPulses: (scene: Scene, links: readonly number[]) => void;
   readonly draw: (frame: Frame) => void;
   readonly dispose: () => void;
 };
@@ -51,7 +64,7 @@ const segmentsFor = (linkCount: number): number => {
 
 /** Overlapping links add up, so the more there are, the fainter each one is. */
 const crowdingFade = (linkCount: number): number =>
-  Math.min(1, (3000 / Math.max(1, linkCount)) ** 0.4);
+  Math.min(1, (260 / Math.max(1, linkCount)) ** 0.33);
 
 const compile = (
   gl: WebGL2RenderingContext,
@@ -140,24 +153,20 @@ const createLayer = (
   };
 };
 
-/** Copies `size` numbers for each index out of `values`. */
-const gather = (
-  values: Float32Array,
-  indices: ArrayLike<number>,
-  size: number,
-  offset = 0,
-  stride = size,
+/** Copies the position of each given node. */
+const positionsOf = (
+  positions: Float32Array,
+  nodes: Uint32Array,
 ): Float32Array<ArrayBuffer> => {
-  const result = new Float32Array(indices.length * size);
-  for (let i = 0; i < indices.length; i++) {
-    for (let part = 0; part < size; part++) {
-      result[i * size + part] = values[indices[i]! * stride + offset + part]!;
-    }
-  }
+  const result = new Float32Array(nodes.length * 2);
+  nodes.forEach((node, index) => {
+    result[index * 2] = positions[node * 2]!;
+    result[index * 2 + 1] = positions[node * 2 + 1]!;
+  });
   return result;
 };
 
-/** Spreads phases evenly, whatever the number of pulses. */
+/** Spreads phases evenly, whatever the number of links. */
 const GOLDEN_RATIO = 0.618_033_988_75;
 
 /** @throws When the browser can't provide WebGL2. */
@@ -168,18 +177,16 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
   });
   if (!gl) throw new Error('redstring: this browser does not support WebGL2');
 
+  const grid = createLayer(gl, gridVertex, gridFragment, []);
+  const marker = createLayer(gl, markerVertex, markerFragment, []);
   const links = createLayer(gl, linkVertex, linkFragment, [
     { name: 'aSource', size: 2 },
     { name: 'aTarget', size: 2 },
-    { name: 'aSourceColor', size: 4 },
-    { name: 'aTargetColor', size: 4 },
+    { name: 'aColor', size: 4 },
+    { name: 'aFlowColor', size: 4 },
     { name: 'aWidth', size: 1 },
-    { name: 'aEmphasis', size: 1 },
-  ]);
-  const pulses = createLayer(gl, pulseVertex, pulseFragment, [
-    { name: 'aSource', size: 2 },
-    { name: 'aTarget', size: 2 },
     { name: 'aPhase', size: 1 },
+    { name: 'aEmphasis', size: 1 },
   ]);
   const nodes = createLayer(gl, nodeVertex, nodeFragment, [
     { name: 'aPosition', size: 2 },
@@ -188,43 +195,32 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
     { name: 'aShape', size: 1 },
     { name: 'aEmphasis', size: 1 },
   ]);
-  let counts = { nodes: 0, links: 0, pulses: 0 };
+  let counts = { nodes: 0, links: 0 };
 
   return {
     setScene: ({ graph, positions, styles }) => {
-      const every = Uint32Array.from(graph.links.keys());
-      links.upload('aSource', gather(positions, graph.sources, 2));
-      links.upload('aTarget', gather(positions, graph.targets, 2));
-      links.upload('aSourceColor', gather(styles.linkColors, every, 4, 0, 8));
-      links.upload('aTargetColor', gather(styles.linkColors, every, 4, 4, 8));
+      links.upload('aSource', positionsOf(positions, graph.sources));
+      links.upload('aTarget', positionsOf(positions, graph.targets));
+      links.upload('aColor', Float32Array.from(styles.linkColors));
+      links.upload('aFlowColor', Float32Array.from(styles.flowColors));
       links.upload('aWidth', Float32Array.from(styles.linkWidths));
+      links.upload(
+        'aPhase',
+        Float32Array.from(graph.links, (_, link) => (link * GOLDEN_RATIO) % 1),
+      );
       nodes.upload('aPosition', Float32Array.from(positions));
       nodes.upload('aColor', Float32Array.from(styles.nodeColors));
       nodes.upload('aRadius', Float32Array.from(styles.nodeRadii));
       nodes.upload('aShape', Float32Array.from(styles.nodeShapes));
-      counts = {
-        nodes: graph.nodes.length,
-        links: graph.links.length,
-        pulses: 0,
-      };
+      counts = { nodes: graph.nodes.length, links: graph.links.length };
     },
     setEmphasis: (emphasis) => {
       nodes.upload('aEmphasis', Float32Array.from(emphasis.nodes));
       links.upload('aEmphasis', Float32Array.from(emphasis.links));
     },
-    setPulses: ({ graph, positions }, indices) => {
-      const ends = (nodesOfLinks: Uint32Array) =>
-        indices.map((link) => nodesOfLinks[link]!);
-      pulses.upload('aSource', gather(positions, ends(graph.sources), 2));
-      pulses.upload('aTarget', gather(positions, ends(graph.targets), 2));
-      pulses.upload(
-        'aPhase',
-        Float32Array.from(indices, (_, index) => (index * GOLDEN_RATIO) % 1),
-      );
-      counts = { ...counts, pulses: indices.length };
-    },
-    draw: ({ camera, size, theme, time }) => {
-      const [red, green, blue, alpha] = parseColor(theme.background);
+    draw: ({ camera, size, theme, time, marker: picked, ripple }) => {
+      const background = parseColor(theme.background);
+      const [red, green, blue, alpha] = background;
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(red * alpha, green * alpha, blue * alpha, alpha);
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -235,7 +231,10 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
         uCenter: [camera.x, camera.y],
         uViewport: [size.width, size.height],
         uZoom: camera.zoom,
+        uTime: time,
+        uGlow: theme.glow,
       };
+      grid.draw({ ...view, uColor: parseColor(theme.gridColor) }, 4, 1);
       const segments = segmentsFor(counts.links);
       links.draw(
         {
@@ -244,33 +243,39 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
           uSegments: segments,
           uOpacity: theme.linkOpacity * crowdingFade(counts.links),
           uDimmed: theme.dimmedOpacity,
+          uBackground: background,
         },
         (segments + 1) * 2,
         counts.links,
       );
-      if (time !== undefined) {
-        pulses.draw(
-          {
-            ...view,
-            uCurvature: theme.linkCurvature,
-            uTime: time,
-            uRadius: theme.pulseRadius,
-            uColor: parseColor(theme.pulseColor),
-          },
-          4,
-          counts.pulses,
-        );
-      }
       nodes.draw(
-        { ...view, uDimmed: theme.dimmedOpacity, uGlow: theme.glow },
+        { ...view, uDimmed: theme.dimmedOpacity, uBackground: background },
         4,
         counts.nodes,
       );
+      const mark = (
+        { position, age }: Marker,
+        radius: number,
+        isRipple: 0 | 1,
+      ) =>
+        marker.draw(
+          {
+            ...view,
+            uColor: parseColor(theme.markerColor),
+            uPosition: [position.x, position.y],
+            uRadius: radius,
+            uAge: age,
+            uRipple: isRipple,
+          },
+          4,
+          1,
+        );
+      if (picked)
+        mark(picked, Math.max(picked.radius * camera.zoom * 1.2, 7), 0);
+      if (ripple) mark(ripple, 13, 1);
     },
     dispose: () => {
-      links.dispose();
-      pulses.dispose();
-      nodes.dispose();
+      for (const layer of [grid, links, nodes, marker]) layer.dispose();
     },
   };
 };
