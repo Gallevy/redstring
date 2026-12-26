@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>redstring demo</title>
+    <style>
+      html,
+      body,
+      #graph {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        background: #0d1117;
+        color: #e6edf3;
+        font:
+          13px system-ui,
+          sans-serif;
+      }
+      #bar {
+        position: fixed;
+        inset: 12px auto auto 12px;
+        z-index: 1;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      select,
+      button {
+        font: inherit;
+        color: inherit;
+        background: #161b22;
+        border: 1px solid #30363d;
+        border-radius: 6px;
+        padding: 5px 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="bar">
+      <select id="size" aria-label="Graph">
+        <option value="shop">Bookshop, 30 nodes</option>
+        <option value="2000">2,000 nodes</option>
+        <option value="20000">20,000 nodes</option>
+        <option value="100000">100,000 nodes</option>
+      </select>
+      <button id="fit">Fit</button>
+      <span id="status"></span>
+    </div>
+    <div id="graph"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

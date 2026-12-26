@@ -1,0 +1,170 @@
+# .github/workflows/push-release.yaml
+#
+# Changesets release pipeline. Merging a PR that carries a changeset opens (or
+# updates) a "Version Packages" PR; merging that PR publishes to npm and cuts a
+# GitHub Release.
+#
+# The work is split across jobs so that `id-token: write` — the credential that
+# can publish to npm via trusted publishing — is only ever granted to the
+# `publish` job, which does not build or run any project code.
+#
+# Everything is skipped until the RELEASE_APP_CLIENT_ID variable exists.
+# CONTRIBUTING.md, "Setting up releases", lists what a maintainer has to do.
+name: Release
+
+on:
+  push:
+    branches: ['main']
+
+# Reset permissions; every job grants only what it needs.
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  # Decides what the rest of the pipeline does:
+  #   version -> changesets are pending, open/update the Version Packages PR
+  #   publish -> no changesets pending and there is something publishable
+  #   none    -> nothing to do
+  select-mode:
+    if: vars.RELEASE_APP_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    outputs:
+      mode: ${{ steps.select-mode.outputs.mode }}
+      publish-plan-artifact-id: ${{ steps.select-mode.outputs.publish-plan-artifact-id }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm CLI
+        uses: pnpm/setup@v2
+        with:
+          runtime: node@26
+          cache: true
+
+      - name: Select Changesets mode
+        id: select-mode
+        uses: changesets/action/select-mode@v2
+
+  # Applies pending changesets and opens/updates the Version Packages PR.
+  #
+  # The GitHub App token is required, not cosmetic: PRs opened with the default
+  # GITHUB_TOKEN do not trigger workflows, so the Version Packages PR would
+  # never run the required `validate` check and could not be merged.
+  version:
+    needs: select-mode
+    if: needs.select-mode.outputs.mode == 'version'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Create GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm CLI
+        uses: pnpm/setup@v2
+        with:
+          runtime: node@26
+
+      - name: Version packages
+        uses: changesets/action/version@v2
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+        env:
+          # @changesets/changelog-github resolves PR numbers and authors.
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+
+  # Runs the full quality gate, builds, then packs tarballs for `publish`.
+  # Nothing reaches npm unless every check here passes.
+  pack:
+    needs: select-mode
+    if: needs.select-mode.outputs.mode == 'publish'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    outputs:
+      pack-dir-artifact-id: ${{ steps.pack.outputs.pack-dir-artifact-id }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm CLI
+        uses: pnpm/setup@v2
+        with:
+          runtime: node@26
+
+      - name: Run format
+        run: pnpm run format:ci
+
+      - name: Run lint
+        run: pnpm run lint:ci
+
+      - name: Run typecheck
+        run: pnpm run typecheck
+
+      - name: Run tests
+        run: pnpm run test:ci
+
+      - name: Build project
+        run: pnpm run build:ci
+
+      - name: Pack packages
+        id: pack
+        uses: changesets/action/pack@v2
+        with:
+          publish-plan-artifact-id: ${{ needs.select-mode.outputs.publish-plan-artifact-id }}
+
+  # Publishes the packed tarballs to npm, pushes git tags and cuts GitHub
+  # Releases. This is the only job holding `id-token: write`.
+  publish:
+    needs: pack
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write # push git tags and create GitHub Releases
+      id-token: write # npm trusted publishing (OIDC)
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm CLI
+        uses: pnpm/setup@v2
+        with:
+          runtime: node@26
+
+      - name: Publish packages
+        uses: changesets/action/publish@v2
+        with:
+          pack-dir-artifact-id: ${{ needs.pack.outputs.pack-dir-artifact-id }}
+          create-github-releases: true
+        env:
+          NPM_CONFIG_PROVENANCE: true
